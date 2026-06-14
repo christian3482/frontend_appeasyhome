@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 class EditarCampoScreen extends StatefulWidget {
-
   final String titulo;
   final String valor;
 
@@ -16,7 +15,6 @@ class EditarCampoScreen extends StatefulWidget {
 }
 
 class _EditarCampoScreenState extends State<EditarCampoScreen> {
-
   late TextEditingController controller;
 
   @override
@@ -33,18 +31,13 @@ class _EditarCampoScreenState extends State<EditarCampoScreen> {
 
   @override
   Widget build(BuildContext context) {
-
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.titulo),
-      ),
+      appBar: AppBar(title: Text(widget.titulo)),
 
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
-
         child: Column(
           children: [
-
             TextField(
               controller: controller,
               decoration: const InputDecoration(
@@ -59,15 +52,13 @@ class _EditarCampoScreenState extends State<EditarCampoScreen> {
               width: double.infinity,
               child: ElevatedButton(
                 onPressed: () {
-
                   String valor = controller.text.trim();
 
                   Navigator.pop(context, valor);
                 },
                 child: const Text("Guardar"),
               ),
-            )
-
+            ),
           ],
         ),
       ),

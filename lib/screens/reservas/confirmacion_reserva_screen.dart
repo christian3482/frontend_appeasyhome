@@ -5,44 +5,56 @@ import '../../services/api_service.dart';
 class ConfirmacionReservaScreen extends StatefulWidget {
   final Map<String, dynamic> propiedad;
 
-  const ConfirmacionReservaScreen({
-    super.key,
-    required this.propiedad,
-  });
+  const ConfirmacionReservaScreen({super.key, required this.propiedad});
 
   @override
   State<ConfirmacionReservaScreen> createState() =>
       _ConfirmacionReservaScreenState();
 }
 
-class _ConfirmacionReservaScreenState
-    extends State<ConfirmacionReservaScreen> {
+class _ConfirmacionReservaScreenState extends State<ConfirmacionReservaScreen> {
   DateTime? fechaInicio;
   DateTime? fechaFin;
+  int huespedes = 1;
 
-  /// 🔥 NOCHES SEGURAS
+  /// ✅ CALCULAR NOCHES
+  /// ✅ CALCULAR NOCHES
   int get noches {
-    if (fechaInicio == null || fechaFin == null) return 0;
-    final diff = fechaFin!.difference(fechaInicio!).inDays;
-    return diff > 0 ? diff : 0;
+    if (fechaInicio == null || fechaFin == null) {
+      return 0;
+    }
+
+    final diferencia = fechaFin!.difference(fechaInicio!).inDays;
+
+    return diferencia <= 0 ? 0 : diferencia;
   }
 
   @override
   Widget build(BuildContext context) {
-    final precio =
-        double.tryParse(widget.propiedad["precio"].toString()) ?? 0;
+    final precio = double.tryParse(widget.propiedad["precio"].toString()) ?? 0;
 
     final titulo = widget.propiedad["titulo"] ?? "";
     final direccion = widget.propiedad["direccion"] ?? "";
-    final imagen = widget.propiedad["imagen"] ?? "";
+    final imagen =
+        widget.propiedad["imagen"] != null &&
+            widget.propiedad["imagen"].toString().isNotEmpty
+        ? "${ApiService.baseUrl}/uploads/propiedades/${widget.propiedad["imagen"]}"
+        : "https://via.placeholder.com/400";
 
+    /// 💰 CÁLCULOS
     double subtotal = noches * precio;
+
+    double extraHuesped = huespedes * 10.0;
+
     double limpieza = 50;
-    double comision = subtotal * 0.1;
-    double total = subtotal + limpieza + comision;
+
+    double comision = (noches > 0) ? (subtotal + extraHuesped) * 0.00325 : 0;
+
+    double total = subtotal + extraHuesped + limpieza + comision;
 
     return Scaffold(
       backgroundColor: Colors.grey[100],
+
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 1,
@@ -57,26 +69,19 @@ class _ConfirmacionReservaScreenState
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
-
-            /// 🏠 CARD PROPIEDAD
+            /// 🏠 CARD
             Container(
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ClipRRect(
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(16),
-                    ),
-                    child: Image.network(
-                      imagen,
-                      height: 160,
-                      width: double.infinity,
-                      fit: BoxFit.cover,
-                    ),
+                  Image.network(
+                    imagen,
+                    height: 160,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
                   ),
                   Padding(
                     padding: const EdgeInsets.all(12),
@@ -85,17 +90,15 @@ class _ConfirmacionReservaScreenState
                       children: [
                         Text(
                           titulo,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 16),
+                          style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
-                        const SizedBox(height: 5),
                         Text(
                           direccion,
                           style: TextStyle(color: Colors.grey[600]),
                         ),
                       ],
                     ),
-                  )
+                  ),
                 ],
               ),
             ),
@@ -104,119 +107,64 @@ class _ConfirmacionReservaScreenState
 
             /// 📅 FECHAS
             sectionTitle("Detalles de tu viaje"),
-            const SizedBox(height: 10),
 
-            fechaItem(
+            itemEditable(
               "Fechas",
               fechaInicio == null || fechaFin == null
                   ? "Seleccionar fechas"
                   : "${fechaInicio!.toString().split(" ")[0]} - ${fechaFin!.toString().split(" ")[0]}",
-              onTap: () async {
-                try {
-                  final inicio = await showDatePicker(
-                    context: context,
-                    firstDate: DateTime.now(),
-                    lastDate: DateTime(2030),
-                  );
+              onTap: seleccionarFechas,
+            ),
 
-                  if (inicio != null) {
-                    final fin = await showDatePicker(
-                      context: context,
-                      firstDate: inicio,
-                      lastDate: DateTime(2030),
-                    );
-
-                    if (fin != null) {
-                      /// 🔥 VALIDAR DISPONIBILIDAD
-                      final disponible =
-                          await ApiService.verificarDisponibilidad(
-                        propiedadId: widget.propiedad["id"],
-                        inicio: inicio,
-                        fin: fin,
-                      );
-
-                      if (!disponible) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content:
-                                Text("❌ No disponible en esas fechas"),
-                          ),
-                        );
-                        return;
-                      }
-
-                      /// ✅ GUARDAR FECHAS
-                      setState(() {
-                        fechaInicio = inicio;
-                        fechaFin = fin;
-                      });
-                    }
-                  }
-                } catch (e) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text("Error: $e")),
-                  );
-                }
-              },
+            /// 👥 HUESPEDES
+            itemEditable(
+              "Huéspedes",
+              "$huespedes personas",
+              onTap: seleccionarHuespedes,
             ),
 
             const SizedBox(height: 20),
 
             /// 💰 RESUMEN
             sectionTitle("Resumen de pago"),
-            const SizedBox(height: 10),
 
             priceRow("S/ $precio x $noches noches", subtotal),
+            priceRow("Huéspedes", extraHuesped),
             priceRow("Limpieza", limpieza),
             priceRow("Comisión", comision),
 
-            const Divider(height: 25),
+            const Divider(),
 
             priceRow("TOTAL", total, isTotal: true),
 
             const SizedBox(height: 20),
 
-            /// ℹ️ INFO
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.blue[50],
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Text(
-                "Cancelación gratuita antes de 24h. Después no es reembolsable.",
-                style: TextStyle(fontSize: 12),
-              ),
-            ),
-
-            const SizedBox(height: 30),
-
             /// 🔵 BOTÓN
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 15),
-                  backgroundColor: Colors.blue,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(25),
-                  ),
-                ),
-                onPressed: (fechaInicio == null || fechaFin == null)
-                    ? null
-                    : () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => MetodoPagoScreen(
-                              propiedad: widget.propiedad,
-                              fechaInicio: fechaInicio!,
-                              fechaFin: fechaFin!,
-                            ),
-                          ),
-                        );
-                      },
+                onPressed: () {
+                  /// 🔥 VALIDAR FECHAS
+                  if (fechaInicio == null || fechaFin == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text("Selecciona las fechas")),
+                    );
+
+                    return;
+                  }
+
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => MetodoPagoScreen(
+                        propiedad: widget.propiedad,
+                        fechaInicio: fechaInicio!,
+                        fechaFin: fechaFin!,
+                        total: total,
+                      ),
+                    ),
+                  );
+                },
                 child: const Text("Confirmar y pagar"),
               ),
             ),
@@ -226,64 +174,146 @@ class _ConfirmacionReservaScreenState
     );
   }
 
-  /// 🔹 TITULO
-  Widget sectionTitle(String text) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Text(
-        text,
-        style: const TextStyle(
-            fontWeight: FontWeight.bold, fontSize: 16),
-      ),
+  /// ✅ SELECCIONAR FECHAS (CORREGIDO)
+  Future<void> seleccionarFechas() async {
+    final inicio = await showDatePicker(
+      context: context,
+      initialDate: DateTime.now(),
+      firstDate: DateTime.now(),
+      lastDate: DateTime(2030),
+    );
+
+    if (inicio == null) return;
+
+    final fin = await showDatePicker(
+      context: context,
+      initialDate: inicio.add(const Duration(days: 1)),
+      firstDate: inicio.add(const Duration(days: 1)),
+      lastDate: DateTime(2030),
+    );
+
+    if (fin == null) return;
+
+    /// 🔥 VALIDAR API
+    final disponible = await ApiService.verificarDisponibilidad(
+      propiedadId: widget.propiedad["id"].toString(),
+      inicio: inicio,
+      fin: fin,
+    );
+
+    if (!disponible) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("❌ No disponible en esas fechas")),
+      );
+      return;
+    }
+
+    setState(() {
+      fechaInicio = inicio;
+      fechaFin = fin;
+    });
+  }
+
+  /// ✅ SELECCIONAR HUESPEDES
+  void seleccionarHuespedes() {
+    showModalBottomSheet(
+      context: context,
+      builder: (_) {
+        int temp = huespedes;
+
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 20),
+                const Text("Selecciona huéspedes"),
+
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    IconButton(
+                      onPressed: () {
+                        if (temp > 1) {
+                          setModalState(() => temp--);
+                        }
+                      },
+                      icon: const Icon(Icons.remove),
+                    ),
+
+                    Text("$temp", style: const TextStyle(fontSize: 18)),
+
+                    IconButton(
+                      onPressed: () {
+                        setModalState(() => temp++);
+                      },
+                      icon: const Icon(Icons.add),
+                    ),
+                  ],
+                ),
+
+                ElevatedButton(
+                  onPressed: () {
+                    setState(() {
+                      huespedes = temp;
+                    });
+                    Navigator.pop(context);
+                  },
+                  child: const Text("Guardar"),
+                ),
+
+                const SizedBox(height: 20),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
-  /// 🔹 ITEM FECHA
-  Widget fechaItem(String titulo, String valor,
-      {required VoidCallback onTap}) {
+  Widget sectionTitle(String text) => Align(
+    alignment: Alignment.centerLeft,
+    child: Text(text, style: const TextStyle(fontWeight: FontWeight.bold)),
+  );
+
+  Widget itemEditable(
+    String titulo,
+    String valor, {
+    required VoidCallback onTap,
+  }) {
     return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
-        mainAxisAlignment:
-            MainAxisAlignment.spaceBetween,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text("$titulo\n$valor"),
-          TextButton(
-            onPressed: onTap,
-            child: const Text("Editar"),
-          ),
+          TextButton(onPressed: onTap, child: const Text("Editar")),
         ],
       ),
     );
   }
 
-  /// 🔹 FILA PRECIO
-  Widget priceRow(String text, double value,
-      {bool isTotal = false}) {
+  Widget priceRow(String text, double value, {bool isTotal = false}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
-        mainAxisAlignment:
-            MainAxisAlignment.spaceBetween,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(
             text,
             style: TextStyle(
-              fontWeight: isTotal
-                  ? FontWeight.bold
-                  : FontWeight.normal,
+              fontWeight: isTotal ? FontWeight.bold : FontWeight.normal,
             ),
           ),
           Text(
             "S/ ${value.toStringAsFixed(2)}",
             style: TextStyle(
-              fontWeight: isTotal
-                  ? FontWeight.bold
-                  : FontWeight.normal,
+              fontWeight: isTotal ? FontWeight.bold : FontWeight.normal,
             ),
           ),
         ],

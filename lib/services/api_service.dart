@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart';
 
 class ApiService {
   static const String baseUrl = "http://192.168.100.10:3000";
@@ -30,6 +32,37 @@ class ApiService {
   };
 
   // =========================
+  // 🧠 HANDLE RESPONSE (GLOBAL)
+  // =========================
+  static dynamic _handleResponse(http.Response response) {
+    if (response.body.isEmpty) {
+      throw Exception("Respuesta vacía del servidor");
+    }
+
+    final decoded = jsonDecode(response.body);
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return decoded;
+    } else {
+      if (decoded is Map<String, dynamic>) {
+        throw Exception(decoded["message"] ?? "Error en la API");
+      }
+
+      throw Exception("Error en la API");
+    }
+  }
+
+  // =========================
+  // 🔥 HELPER: LIST → MAP
+  // =========================
+  static Map<String, dynamic> _asMap(dynamic data) {
+    if (data is List) {
+      return data.isNotEmpty ? data[0] : {};
+    }
+    return data;
+  }
+
+  // =========================
   // 🔐 LOGIN
   // =========================
   static Future<Map<String, dynamic>> login(
@@ -47,7 +80,7 @@ class ApiService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString("token", data["access_token"]);
     await prefs.setString("userId", data["user"]["id"].toString());
-
+    await prefs.setString("role", data["user"]["rol"] ?? "huesped");
     return data;
   }
 
@@ -83,7 +116,7 @@ class ApiService {
       headers: headers,
     );
 
-    return _handleResponse(response);
+    return _asMap(_handleResponse(response));
   }
 
   // =========================
@@ -98,7 +131,7 @@ class ApiService {
       body: jsonEncode(data),
     );
 
-    return _handleResponse(response);
+    return _asMap(_handleResponse(response));
   }
 
   // =========================
@@ -112,7 +145,7 @@ class ApiService {
       headers: headers,
     );
 
-    return _handleResponse(response);
+    return _asMap(_handleResponse(response));
   }
 
   static Future<Map<String, dynamic>> updatePerfilDetalle(
@@ -127,7 +160,7 @@ class ApiService {
       body: jsonEncode(data),
     );
 
-    return _handleResponse(response);
+    return _asMap(_handleResponse(response));
   }
 
   // =========================
@@ -142,7 +175,7 @@ class ApiService {
       body: jsonEncode(data),
     );
 
-    return _handleResponse(response);
+    return _asMap(_handleResponse(response));
   }
 
   // =========================
@@ -163,11 +196,7 @@ class ApiService {
       headers: headers,
     );
 
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return jsonDecode(response.body);
-    } else {
-      throw Exception("Error al obtener propiedades");
-    }
+    return _handleResponse(response);
   }
 
   // =========================
@@ -185,7 +214,132 @@ class ApiService {
       body: jsonEncode(data),
     );
 
-    return _handleResponse(response);
+    return _asMap(_handleResponse(response));
+  }
+
+  // =========================
+  // 🗑 ELIMINAR PROPIEDAD
+  // =========================
+  static Future<void> eliminarPropiedad(String id) async {
+    final headers = await getHeaders();
+
+    final response = await http.delete(
+      Uri.parse("$baseUrl/propiedades/$id"),
+      headers: headers,
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception("Error al eliminar propiedad");
+    }
+  }
+
+  // =========================
+  // 📸 SUBIR FOTO PERFIL
+  // =========================
+  static Future<String?> subirFotoPerfil(File imageFile) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+
+      final token = prefs.getString("token");
+      final userId = prefs.getString("userId");
+
+      if (token == null || userId == null) {
+        throw Exception("Sesión no válida");
+      }
+
+      var request = http.MultipartRequest(
+        'POST',
+        Uri.parse("$baseUrl/perfil_detalle/$userId/upload-photo"),
+      );
+
+      request.headers['Authorization'] = 'Bearer $token';
+
+      request.files.add(
+        await http.MultipartFile.fromPath(
+          'file',
+          imageFile.path,
+          filename: basename(imageFile.path),
+        ),
+      );
+
+      final streamedResponse = await request.send();
+
+      final response = await http.Response.fromStream(streamedResponse);
+
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return data["foto"];
+      } else {
+        throw Exception(data["message"] ?? "Error al subir foto");
+      }
+    } catch (e) {
+      throw Exception("Error subirFotoPerfil: $e");
+    }
+  }
+
+  // =========================
+  // 🏠 SUBIR IMAGEN PROPIEDAD
+  // =========================
+  static Future<String?> subirImagenPropiedad(File imageFile) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString("token");
+
+      if (token == null) {
+        throw Exception("Sesión no válida");
+      }
+
+      var request = http.MultipartRequest(
+        'POST',
+        Uri.parse("$baseUrl/propiedades/upload-image"),
+      );
+
+      request.headers['Authorization'] = 'Bearer $token';
+
+      request.files.add(
+        await http.MultipartFile.fromPath(
+          'file',
+          imageFile.path,
+          filename: basename(imageFile.path),
+        ),
+      );
+
+      print("PATH IMAGEN:");
+      print(imageFile.path);
+
+      final streamedResponse = await request.send();
+
+      print("STATUS CODE:");
+      print(streamedResponse.statusCode);
+
+      final response = await http.Response.fromStream(streamedResponse);
+
+      print("BODY RESPONSE:");
+      print(response.body);
+
+      if (response.body.isEmpty) {
+        throw Exception("Respuesta vacía del servidor");
+      }
+
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        print("IMAGEN SUBIDA OK");
+
+        return data["imagen"];
+      } else {
+        print("ERROR BACKEND:");
+        print(data);
+
+        throw Exception(data["message"] ?? "Error al subir imagen");
+      }
+    } catch (e) {
+      print("ERROR COMPLETO:");
+      print(e);
+
+      throw Exception("Error subirImagenPropiedad: $e");
+    }
   }
 
   // =========================
@@ -199,33 +353,17 @@ class ApiService {
       headers: headers,
     );
 
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return jsonDecode(response.body);
-    } else {
-      throw Exception("Error al obtener propiedades");
-    }
+    return _handleResponse(response);
   }
 
   // =========================
-  // 🧠 MANEJO GLOBAL DE RESPUESTAS
+  // ❤️ FAVORITOS
   // =========================
-  static Map<String, dynamic> _handleResponse(http.Response response) {
-    final data = jsonDecode(response.body);
-
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return data;
-    } else {
-      throw Exception(data["message"] ?? "Error en la API");
-    }
-  }
-
-  // ❤️ GUARDAR FAVORITO
-
   static Future<void> toggleFavorito(String propiedadId) async {
     final headers = await getHeaders();
 
     final response = await http.post(
-      Uri.parse("$baseUrl/favoritos/$propiedadId"), // ✅ FIX
+      Uri.parse("$baseUrl/favoritos/$propiedadId"),
       headers: headers,
     );
 
@@ -234,7 +372,6 @@ class ApiService {
     }
   }
 
-  // 📋 OBTENER FAVORITOS
   static Future<List<dynamic>> getFavoritos() async {
     final headers = await getHeaders();
 
@@ -243,31 +380,24 @@ class ApiService {
       headers: headers,
     );
 
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return jsonDecode(response.body);
-    } else {
-      throw Exception("Error al obtener favoritos");
-    }
+    return _handleResponse(response);
   }
 
   // =========================
-  // 📅 CREAR RESERVA
+  // 📅 RESERVAS
   // =========================
   static Future<Map<String, dynamic>> crearReserva(Map data) async {
     final headers = await getHeaders();
 
     final response = await http.post(
-      Uri.parse("$baseUrl/reservas"),
+      Uri.parse("$baseUrl/reservas/mis-reservas"),
       headers: headers,
       body: jsonEncode(data),
     );
 
-    return _handleResponse(response);
+    return _asMap(_handleResponse(response));
   }
 
-  // =========================
-  // 📋 MIS RESERVAS
-  // =========================
   static Future<List<dynamic>> getMisReservas() async {
     final headers = await getHeaders();
 
@@ -276,15 +406,11 @@ class ApiService {
       headers: headers,
     );
 
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return jsonDecode(response.body);
-    } else {
-      throw Exception("Error al obtener reservas");
-    }
+    return _handleResponse(response);
   }
 
   // =========================
-  // 📅 VERIFICAR DISPONIBILIDAD
+  // 📅 DISPONIBILIDAD
   // =========================
   static Future<bool> verificarDisponibilidad({
     required String propiedadId,
@@ -297,19 +423,34 @@ class ApiService {
       Uri.parse("$baseUrl/disponibilidad/verificar"),
       headers: headers,
       body: jsonEncode({
-        "propiedad_id": propiedadId,
+        "propiedad_id": int.parse(propiedadId),
         "fecha_inicio": inicio.toIso8601String(),
         "fecha_fin": fin.toIso8601String(),
       }),
     );
 
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      final data = jsonDecode(response.body);
+    final data = _asMap(_handleResponse(response));
+    return data["disponible"] == true;
+  }
 
-      
-      return data["disponible"] == true;
-    } else {
-      throw Exception("Error al verificar disponibilidad");
-    }
+  static Future<Map<String, dynamic>> loginGoogle(Map data) async {
+    final response = await http.post(
+      Uri.parse("$baseUrl/auth/google"),
+      headers: basicHeaders,
+      body: jsonEncode(data),
+    );
+
+    final result = _handleResponse(response);
+
+    final prefs = await SharedPreferences.getInstance();
+
+    await prefs.setString("token", result["access_token"]);
+
+    await prefs.setString("userId", result["user"]["id"].toString());
+
+    // 🔥 GUARDAR ROL
+    await prefs.setString("role", result["user"]["rol"] ?? "huesped");
+
+    return result;
   }
 }

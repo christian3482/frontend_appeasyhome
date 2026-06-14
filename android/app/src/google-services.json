@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "865890095584",
+    "project_id": "appeasyhome",
+    "storage_bucket": "appeasyhome.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:865890095584:android:25c1df9cbc02882c7b1b85",
+        "android_client_info": {
+          "package_name": "com.example.frontend_appeasyhome"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyABKyzxJ85zIS7vSYPqViD38uRP9SEyIYQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

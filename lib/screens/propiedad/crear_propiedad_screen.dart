@@ -5,18 +5,17 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../../services/api_service.dart';
 import 'package:flutter/foundation.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'preview_imagen_screen.dart';
 import 'image_picker_helper.dart';
 import 'mi_propiedad_screen.dart';
 
+const String googleApiKey = "AIzaSyBFdkgzDdNaKyWlouLT3abwhZORcQosbkk";
+
 class CrearPropiedadScreen extends StatefulWidget {
   final Map<String, dynamic>? propiedad;
   final bool modoEdicion;
-  
 
   const CrearPropiedadScreen({
     super.key,
@@ -25,19 +24,20 @@ class CrearPropiedadScreen extends StatefulWidget {
   });
 
   @override
-  State<CrearPropiedadScreen> createState() => _CrearPropiedadScreenState();
+  State<CrearPropiedadScreen> createState() => CrearPropiedadScreenState();
 }
 
-class _CrearPropiedadScreenState extends State<CrearPropiedadScreen> {
+class CrearPropiedadScreenState extends State<CrearPropiedadScreen> {
   late bool editando;
-  
+
   String userId = "";
   List<XFile> images = [];
   bool tienePropiedades = false;
+  String? imagenExistente;
 
-  LatLng ubicacion = LatLng(-12.0464, -77.0428);
+  LatLng ubicacion = const LatLng(-12.0464, -77.0428);
 
-  final MapController mapController = MapController();
+  GoogleMapController? mapController;
 
   final tituloController = TextEditingController();
   final descripcionController = TextEditingController();
@@ -65,40 +65,42 @@ class _CrearPropiedadScreenState extends State<CrearPropiedadScreen> {
       direccionController.text = p["direccion"] ?? "";
 
       ubicacion = LatLng(p["latitud"] ?? -12.0464, p["longitud"] ?? -77.0428);
+
+      imagenExistente = p["imagen"];
     }
   }
 
   Future<void> buscarDireccion(String direccion) async {
     try {
       final url =
-          "https://nominatim.openstreetmap.org/search?q=$direccion&format=json&limit=1";
+          "https://maps.googleapis.com/maps/api/geocode/json"
+          "?address=${Uri.encodeComponent(direccion)}"
+          "&key=$googleApiKey";
 
-      final response = await http.get(
-        Uri.parse(url),
-        headers: {"User-Agent": "flutter-app"},
-      );
+      final response = await http.get(Uri.parse(url));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
 
-        if (data.isNotEmpty) {
-          final lat = double.parse(data[0]["lat"]);
-          final lon = double.parse(data[0]["lon"]);
+        if (data["results"].isNotEmpty) {
+          final location = data["results"][0]["geometry"]["location"];
 
-          final nuevaUbicacion = LatLng(lat, lon);
+          final double lat = location["lat"].toDouble();
+          final double lng = location["lng"].toDouble();
+
+          final nuevaUbicacion = LatLng(lat, lng);
 
           setState(() {
             ubicacion = nuevaUbicacion;
           });
 
-          // 🔥 SOLUCIÓN REAL
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            mapController.move(nuevaUbicacion, 15);
-          });
+          mapController?.animateCamera(
+            CameraUpdate.newLatLngZoom(nuevaUbicacion, 15),
+          );
         }
       }
     } catch (e) {
-      print("Error geocoding: $e");
+      print("Error buscando dirección: $e");
     }
   }
 
@@ -131,6 +133,7 @@ class _CrearPropiedadScreenState extends State<CrearPropiedadScreen> {
             setState(() {
               images.add(img);
             });
+            print("IMAGES LENGTH: ${images.length}");
           },
         ),
       ),
@@ -138,34 +141,21 @@ class _CrearPropiedadScreenState extends State<CrearPropiedadScreen> {
   }
 
   Future<void> cargarUserId() async {
-  final prefs = await SharedPreferences.getInstance();
-  setState(() {
-    userId = prefs.getString("userId") ?? "";
-  });
-}
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      userId = prefs.getString("userId") ?? "";
+    });
+  }
 
   /// ☁️ SUBIR
   Future<String?> subirImagen(XFile img) async {
     try {
-      final fileName = "${DateTime.now().millisecondsSinceEpoch}.jpg";
-      final bytes = await img.readAsBytes();
-
-      await Supabase.instance.client.storage
-          .from('propiedades')
-          .uploadBinary(
-            fileName,
-            bytes,
-            fileOptions: const FileOptions(
-              upsert: true,
-              contentType: 'image/jpeg',
-            ),
-          );
-
-      return Supabase.instance.client.storage
-          .from('propiedades')
-          .getPublicUrl(fileName);
+      return await ApiService.subirImagenPropiedad(File(img.path));
     } catch (e) {
-      return null;
+      print("ERROR REAL SUBIENDO:");
+      print(e.toString());
+
+      rethrow;
     }
   }
 
@@ -180,6 +170,14 @@ class _CrearPropiedadScreenState extends State<CrearPropiedadScreen> {
       return;
     }
 
+    // 🔥 VALIDAR IMAGEN SOLO EN CREACIÓN
+    if (widget.propiedad == null && images.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Debes seleccionar una imagen")),
+      );
+      return;
+    }
+
     setState(() => loading = true);
 
     double precio = double.tryParse(precioController.text) ?? 0;
@@ -187,26 +185,48 @@ class _CrearPropiedadScreenState extends State<CrearPropiedadScreen> {
     try {
       String? imageUrl;
 
+      // 🔥 SUBIR SOLO AQUÍ (cuando guardas)
       if (images.isNotEmpty) {
+        print("SUBIENDO IMAGEN...");
         imageUrl = await subirImagen(images.first);
+        print("IMAGE URL FINAL: $imageUrl");
+
+        if (imageUrl == null) {
+          throw Exception("Error al subir la imagen");
+        }
       }
 
-      final data = {
+      final Map<String, dynamic> data = {
+        "usuario_id": userId,
         "titulo": tituloController.text,
         "descripcion": descripcionController.text,
         "precio": precio,
         "direccion": direccionController.text,
         "latitud": ubicacion.latitude,
         "longitud": ubicacion.longitude,
-        if (imageUrl != null) "imagen": imageUrl,
       };
 
+      /// 🆕 CREAR
       if (widget.propiedad == null) {
+        data["imagen"] = imageUrl; // ✅ ahora seguro NO es null
         data["publicado"] = false;
+
         await ApiService.crearPropiedad(data);
-      } else {
+      }
+      /// ✏️ EDITAR
+      else {
+        if (imageUrl != null) {
+          data["imagen"] = imageUrl; // nueva imagen
+        }
+
+        if (images.isEmpty && imagenExistente == null) {
+          data["imagen"] = null; // eliminar imagen
+        }
+
         await ApiService.actualizarPropiedad(widget.propiedad!["id"], data);
       }
+
+      print("DATA ENVIADA: $data");
 
       if (!mounted) return;
 
@@ -220,11 +240,11 @@ class _CrearPropiedadScreenState extends State<CrearPropiedadScreen> {
         ),
       );
 
-      Navigator.pop(context);
+      Navigator.pop(context, true);
     } catch (e) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text("Error: $e")));
+      ).showSnackBar(SnackBar(content: Text(e.toString())));
     }
 
     setState(() => loading = false);
@@ -266,17 +286,21 @@ class _CrearPropiedadScreenState extends State<CrearPropiedadScreen> {
         title: const Text("Propiedad", style: TextStyle(color: Colors.black)),
 
         actions: [
-          if (editando) // ✅ SOLO cuando estás creando/editando
+          if (editando)
             Padding(
               padding: const EdgeInsets.only(right: 16),
               child: TextButton(
-                onPressed: () {
-                  Navigator.push(
+                onPressed: () async {
+                  final result = await Navigator.push(
                     context,
                     MaterialPageRoute(
                       builder: (_) => const MisPropiedadesScreen(),
                     ),
                   );
+
+                  if (result == true) {
+                    Navigator.pop(context, true);
+                  }
                 },
                 child: const Text(
                   "Editar",
@@ -301,6 +325,7 @@ class _CrearPropiedadScreenState extends State<CrearPropiedadScreen> {
 
             Row(
               children: [
+                /// 📸 BOTÓN AÑADIR
                 GestureDetector(
                   onTap: editando ? pickImage : null,
                   child: Container(
@@ -324,6 +349,62 @@ class _CrearPropiedadScreenState extends State<CrearPropiedadScreen> {
 
                 const SizedBox(width: 10),
 
+                /// 🖼️ IMAGEN EXISTENTE (SI NO HAY NUEVAS)
+                if (imagenExistente != null && images.isEmpty)
+                  Stack(
+                    children: [
+                      Container(
+                        margin: const EdgeInsets.only(right: 10),
+                        width: 110,
+                        height: 110,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.network(
+                            imagenExistente!,
+                            fit: BoxFit.cover,
+                            loadingBuilder: (context, child, progress) {
+                              if (progress == null) return child;
+                              return Container(
+                                color: Colors.grey[200],
+                                child: const Center(
+                                  child: CircularProgressIndicator(),
+                                ),
+                              );
+                            },
+                            errorBuilder: (_, __, ___) => Container(
+                              color: Colors.grey[300],
+                              child: const Icon(Icons.image_not_supported),
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      /// ❌ ELIMINAR IMAGEN EXISTENTE
+                      if (editando)
+                        Positioned(
+                          top: 5,
+                          right: 5,
+                          child: GestureDetector(
+                            onTap: () {
+                              setState(() {
+                                imagenExistente = null;
+                              });
+                            },
+                            child: const CircleAvatar(
+                              radius: 12,
+                              backgroundColor: Colors.red,
+                              child: Icon(
+                                Icons.close,
+                                size: 14,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+
+                /// 🆕 IMÁGENES NUEVAS
                 ...images.map((img) {
                   return Stack(
                     children: [
@@ -336,6 +417,27 @@ class _CrearPropiedadScreenState extends State<CrearPropiedadScreen> {
                           child: kIsWeb
                               ? Image.network(img.path, fit: BoxFit.cover)
                               : Image.file(File(img.path), fit: BoxFit.cover),
+                        ),
+                      ),
+
+                      Positioned(
+                        top: 5,
+                        right: 5,
+                        child: GestureDetector(
+                          onTap: () {
+                            setState(() {
+                              images.remove(img);
+                            });
+                          },
+                          child: const CircleAvatar(
+                            radius: 12,
+                            backgroundColor: Colors.red,
+                            child: Icon(
+                              Icons.close,
+                              size: 14,
+                              color: Colors.white,
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -394,38 +496,42 @@ class _CrearPropiedadScreenState extends State<CrearPropiedadScreen> {
             const SizedBox(height: 20),
 
             SizedBox(
-              height: 180,
-              child: FlutterMap(
-                mapController: mapController,
-                options: MapOptions(
-                  initialCenter: ubicacion,
-                  initialZoom: 14,
-                  onTap: (_, point) {
+              height: 250,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: GoogleMap(
+                  initialCameraPosition: CameraPosition(
+                    target: ubicacion,
+                    zoom: 14,
+                  ),
+
+                  onMapCreated: (controller) {
+                    mapController = controller;
+                  },
+
+                  onTap: (LatLng point) {
                     if (!editando) return;
+
                     setState(() {
                       ubicacion = point;
                     });
+
+                    mapController?.animateCamera(CameraUpdate.newLatLng(point));
                   },
+
+                  markers: {
+                    Marker(
+                      markerId: const MarkerId("ubicacion"),
+                      position: ubicacion,
+                    ),
+                  },
+
+                  myLocationEnabled: true,
+                  zoomControlsEnabled: true,
+                  myLocationButtonEnabled: true,
                 ),
-                children: [
-                  TileLayer(
-                    urlTemplate:
-                        "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-                  ),
-                  MarkerLayer(
-                    markers: [
-                      Marker(
-                        point: ubicacion,
-                        width: 40,
-                        height: 40,
-                        child: const Icon(Icons.location_on, color: Colors.red),
-                      ),
-                    ],
-                  ),
-                ],
               ),
             ),
-
             const SizedBox(height: 30),
 
             if (editando)

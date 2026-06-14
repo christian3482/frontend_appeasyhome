@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/api_service.dart';
+import 'dart:io';
 
 class PerfilScreen extends StatefulWidget {
   const PerfilScreen({super.key});
@@ -27,59 +28,75 @@ class _PerfilScreenState extends State<PerfilScreen> {
   Future<void> loadUser() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+
+      /// 🔥 LOGIN NORMAL
       String userId = prefs.getString("userId") ?? "";
 
       if (userId.isEmpty) {
-        if (!mounted) return;
         setState(() => loading = false);
         return;
       }
 
       final user = await ApiService.getUser(userId);
 
-      /// 🔥 PROTEGER perfil_detalle
       String fotoTemp = "";
 
-      final detalle = user["perfil_detalle"];
-
-      if (detalle != null &&
-          detalle is List &&
-          detalle.isNotEmpty &&
-          detalle[0] != null) {
-        fotoTemp = detalle[0]["foto"] ?? "";
+      /// 🔥 FOTO DIRECTA
+      if (user["foto"] != null && user["foto"].toString().isNotEmpty) {
+        fotoTemp = user["foto"];
       }
 
-      if (!mounted) return;
+      /// 🔥 FOTO EN PERFIL_DETALLE
+      final detalle = user["perfil_detalle"];
 
+      if (fotoTemp.isEmpty && detalle != null && detalle is Map) {
+        fotoTemp = detalle["foto"] ?? "";
+      }
+
+      /// 🔥 URL COMPLETA
+      final fotoUrl = fotoTemp.isNotEmpty
+          ? "${ApiService.baseUrl}/uploads/perfiles/$fotoTemp"
+          : "";
+
+      if (!mounted) return;
+      String rolTemp = (user["rol"] ?? "").toString().toLowerCase();
+
+      if (rolTemp == "usuario" || rolTemp == "guest") {
+        rolTemp = "huesped";
+      }
       setState(() {
         nombre = user["nombre"] ?? "";
         email = user["email"] ?? "";
         telefono = user["telefono"] ?? "";
-        foto = fotoTemp;
-        rol = user["rol"] ?? "";
+        foto = fotoUrl;
+        rol = rolTemp;
         loading = false;
       });
     } catch (e) {
+      debugPrint("ERROR LOAD USER: $e");
+
       if (!mounted) return;
-      setState(() => loading = false);
+
+      setState(() {
+        loading = false;
+      });
     }
   }
 
   Future<void> logout() async {
     final prefs = await SharedPreferences.getInstance();
+
     await prefs.clear();
 
     if (!mounted) return;
 
-    Navigator.pushReplacementNamed(context, "/login");
+    Navigator.pushNamedAndRemoveUntil(context, "/login", (route) => false);
   }
 
   @override
   Widget build(BuildContext context) {
     if (loading) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
     return Scaffold(
@@ -96,9 +113,11 @@ class _PerfilScreenState extends State<PerfilScreen> {
                 radius: 80,
                 backgroundColor: Colors.black87,
                 backgroundImage: foto.isNotEmpty
-                    ? NetworkImage(
-                        "$foto?${DateTime.now().millisecondsSinceEpoch}",
-                      )
+                    ? (foto.startsWith("http")
+                          ? NetworkImage(
+                              "$foto?${DateTime.now().millisecondsSinceEpoch}",
+                            )
+                          : FileImage(File(foto)) as ImageProvider)
                     : null,
                 child: foto.isEmpty
                     ? Text(
@@ -150,7 +169,12 @@ class _PerfilScreenState extends State<PerfilScreen> {
 
                   if (newFoto != null && newFoto is String) {
                     setState(() {
-                      foto = newFoto;
+                      if (newFoto.startsWith("http")) {
+                        foto = newFoto;
+                      } else {
+                        foto =
+                            "${ApiService.baseUrl}/uploads/perfiles/$newFoto";
+                      }
                     });
                   } else {
                     loadUser();
@@ -196,17 +220,13 @@ class _PerfilScreenState extends State<PerfilScreen> {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(15),
-          boxShadow: const [
-            BoxShadow(color: Colors.black12, blurRadius: 6)
-          ],
+          boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 6)],
         ),
         child: Row(
           children: [
             Icon(icon),
             const SizedBox(width: 15),
-            Expanded(
-              child: Text(title, style: const TextStyle(fontSize: 16)),
-            ),
+            Expanded(child: Text(title, style: const TextStyle(fontSize: 16))),
             const Icon(Icons.arrow_forward_ios, size: 16),
           ],
         ),

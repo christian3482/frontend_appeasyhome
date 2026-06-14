@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../services/api_service.dart';
 
 class DetallePropiedadScreen extends StatefulWidget {
@@ -9,8 +8,7 @@ class DetallePropiedadScreen extends StatefulWidget {
   const DetallePropiedadScreen({super.key, required this.propiedad});
 
   @override
-  State<DetallePropiedadScreen> createState() =>
-      _DetallePropiedadScreenState();
+  State<DetallePropiedadScreen> createState() => _DetallePropiedadScreenState();
 }
 
 class _DetallePropiedadScreenState extends State<DetallePropiedadScreen> {
@@ -19,7 +17,8 @@ class _DetallePropiedadScreenState extends State<DetallePropiedadScreen> {
   late TextEditingController precio;
   late TextEditingController direccion;
 
-  LatLng ubicacion = LatLng(-12.0464, -77.0428);
+  LatLng ubicacion = const LatLng(-12.0464, -77.0428);
+  GoogleMapController? mapController;
 
   bool loading = false;
 
@@ -34,10 +33,7 @@ class _DetallePropiedadScreenState extends State<DetallePropiedadScreen> {
     precio = TextEditingController(text: p["precio"].toString());
     direccion = TextEditingController(text: p["direccion"]);
 
-    ubicacion = LatLng(
-      p["latitud"] ?? -12.0464,
-      p["longitud"] ?? -77.0428,
-    );
+    ubicacion = LatLng(p["latitud"] ?? -12.0464, p["longitud"] ?? -77.0428);
   }
 
   Future<void> publicar() async {
@@ -54,22 +50,25 @@ class _DetallePropiedadScreenState extends State<DetallePropiedadScreen> {
         "publicado": true,
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Propiedad publicada ✅")),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text("Propiedad publicada ✅")));
 
       Navigator.pop(context, true);
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Error: $e")),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text("Error: $e")));
     }
 
     setState(() => loading = false);
   }
 
-  Widget input(TextEditingController controller,
-      {int maxLines = 1, TextInputType type = TextInputType.text}) {
+  Widget input(
+    TextEditingController controller, {
+    int maxLines = 1,
+    TextInputType type = TextInputType.text,
+  }) {
     return Container(
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -104,13 +103,12 @@ class _DetallePropiedadScreenState extends State<DetallePropiedadScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-
             /// 🖼 IMAGEN
             if (widget.propiedad["imagen"] != null)
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
                 child: Image.network(
-                  widget.propiedad["imagen"],
+                  "${ApiService.baseUrl}/uploads/propiedades/${widget.propiedad["imagen"]}",
                   width: double.infinity,
                   height: 180,
                   fit: BoxFit.cover,
@@ -141,32 +139,38 @@ class _DetallePropiedadScreenState extends State<DetallePropiedadScreen> {
 
             /// 🗺 MAPA
             SizedBox(
-              height: 180,
-              child: FlutterMap(
-                options: MapOptions(
-                  initialCenter: ubicacion,
-                  initialZoom: 14,
-                  onTap: (_, point) {
-                    setState(() => ubicacion = point);
+              height: 250,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: GoogleMap(
+                  initialCameraPosition: CameraPosition(
+                    target: ubicacion,
+                    zoom: 14,
+                  ),
+
+                  onMapCreated: (GoogleMapController controller) {
+                    mapController = controller;
                   },
+
+                  onTap: (LatLng point) {
+                    setState(() {
+                      ubicacion = point;
+                    });
+
+                    mapController?.animateCamera(CameraUpdate.newLatLng(point));
+                  },
+
+                  markers: {
+                    Marker(
+                      markerId: const MarkerId("ubicacion"),
+                      position: ubicacion,
+                    ),
+                  },
+
+                  myLocationEnabled: false,
+                  myLocationButtonEnabled: false,
+                  zoomControlsEnabled: true,
                 ),
-                children: [
-                  TileLayer(
-                    urlTemplate:
-                        "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-                  ),
-                  MarkerLayer(
-                    markers: [
-                      Marker(
-                        point: ubicacion,
-                        width: 40,
-                        height: 40,
-                        child: const Icon(Icons.location_on,
-                            color: Colors.red),
-                      ),
-                    ],
-                  ),
-                ],
               ),
             ),
 

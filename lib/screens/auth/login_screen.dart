@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../services/api_service.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -16,44 +17,72 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool isLoading = false;
 
-  @override
-  void initState() {
-    super.initState();
-
-    /// 🔥 ESCUCHAR LOGIN GOOGLE
-    Supabase.instance.client.auth.onAuthStateChange.listen((data) async {
-      final session = data.session;
-
-      if (session != null) {
-        final user = session.user;
-
-        final prefs = await SharedPreferences.getInstance();
-
-        /// 🔥 GUARDAR DATOS
-        await prefs.setString("token", session.accessToken);
-        await prefs.setString("userId", user.id);
-
-        /// puedes definir rol por defecto
-        await prefs.setString("role", "guest");
-
-        if (!mounted) return;
-
-        Navigator.pushReplacementNamed(context, "/home");
-      }
-    });
-  }
-
   /// 🔥 LOGIN GOOGLE
   Future<void> loginWithGoogle() async {
     try {
-      await Supabase.instance.client.auth.signInWithOAuth(
-        OAuthProvider.google,
-        redirectTo: 'io.supabase.flutter://login-callback',
-      );
+      setState(() {
+        isLoading = true;
+      });
+
+      final GoogleSignIn googleSignIn = GoogleSignIn(scopes: ['email']);
+
+      await googleSignIn.signOut();
+
+      final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
+     
+     
+      if (googleUser == null) {
+        setState(() {
+          isLoading = false;
+        });
+        return;
+      }
+
+     print(googleUser.email); 
+
+      final userData = {
+        "email": googleUser.email,
+        "nombre": googleUser.displayName ?? "",
+        "foto": "",
+      };
+
+      /// 🔥 ENVÍA A NESTJS
+      final response = await ApiService.loginGoogle(userData);
+      print(response);
+      print(response["user"]["rol"]);
+
+      final prefs = await SharedPreferences.getInstance();
+
+      await prefs.setString("token", response["access_token"]);
+
+      await prefs.setString("role", response["user"]["rol"]);
+
+      await prefs.setString("userId", response["user"]["id"].toString());
+
+      await prefs.setString("loginType", "google");
+
+      await prefs.setString("name", googleUser.displayName ?? "");
+
+      await prefs.setString("email", googleUser.email);
+
+      await prefs.setString("photo", "");
+
+      if (!mounted) return;
+
+      Navigator.pushReplacementNamed(context, "/home");
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Error Google: $e")),
-      );
+      debugPrint("ERROR GOOGLE LOGIN:");
+      debugPrint(e.toString());
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text("Error Google Login")));
+    } finally {
+      if (mounted) {
+        setState(() {
+          isLoading = false;
+        });
+      }
     }
   }
 
@@ -67,19 +96,14 @@ class _LoginScreenState extends State<LoginScreen> {
             padding: const EdgeInsets.all(25),
             child: Column(
               children: [
-                const Icon(Icons.home_work, size: 70, color: Colors.blue),
-
-                const SizedBox(height: 10),
-
-                const Text(
-                  "EasyHome",
-                  style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                  ),
+                Image.asset(
+                  "assets/icon/easyhome1.png",
+                  width: 160,
+                  height: 160,
+                  fit: BoxFit.contain,
                 ),
 
-                const SizedBox(height: 40),
+                const SizedBox(height: 20),
 
                 /// EMAIL
                 TextField(
@@ -88,7 +112,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     labelText: "Correo electrónico",
                     prefixIcon: const Icon(Icons.email),
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(15),
+                      borderRadius: BorderRadius.circular(18),
                     ),
                   ),
                 ),
@@ -133,26 +157,36 @@ class _LoginScreenState extends State<LoginScreen> {
                 /// GOOGLE LOGIN
                 SizedBox(
                   width: double.infinity,
-                  height: 50,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
+                  height: 55,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      elevation: 3,
+                      shadowColor: Colors.black12,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(15),
+                        borderRadius: BorderRadius.circular(18),
                       ),
-                      side: const BorderSide(color: Colors.grey),
                     ),
-                    onPressed: loginWithGoogle,
-                    icon: Image.network(
-                      "https://cdn-icons-png.flaticon.com/512/281/281764.png",
-                      width: 22,
-                      height: 22,
-                    ),
-                    label: const Text(
-                      "Continuar con Google",
-                      style: TextStyle(color: Colors.black),
+                    onPressed: isLoading ? null : loginWithGoogle,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Image.asset("assets/icon/google.png", width: 24),
+
+                        const SizedBox(width: 12),
+
+                        const Text(
+                          "Continuar con Google",
+                          style: TextStyle(
+                            color: Colors.black87,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
+                ).animate().fade(duration: 400.ms).slideY(begin: 0.2),
 
                 const SizedBox(height: 10),
 
@@ -204,14 +238,14 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      var response = await ApiService.login(
-        emailController.text,
-        passwordController.text,
+      final response = await ApiService.login(
+        emailController.text.trim(),
+        passwordController.text.trim(),
       );
 
-      String token = response["access_token"];
-      String role = response["user"]["rol"];
-      String userId = response["user"]["id"];
+      final String token = response["access_token"];
+      final String role = response["user"]["rol"];
+      final String userId = response["user"]["id"].toString();
 
       final prefs = await SharedPreferences.getInstance();
 
@@ -225,13 +259,15 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Error: $e")),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text("Error: $e")));
+    } finally {
+      if (mounted) {
+        setState(() {
+          isLoading = false;
+        });
+      }
     }
-
-    setState(() {
-      isLoading = false;
-    });
   }
 }

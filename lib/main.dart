@@ -1,18 +1,21 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import 'screens/splash/splash_screen.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'screens/auth/login_screen.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app_routes.dart';
 
 Future<void> main() async {
-
   WidgetsFlutterBinding.ensureInitialized();
 
-  await Supabase.initialize(
-    url: 'https://niwrbimoumvnoqhkfddi.supabase.co',
-    anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5pd3JiaW1vdW12bm9xaGtmZGRpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI1ODE1MjAsImV4cCI6MjA4ODE1NzUyMH0.y7XXoq0icLEBoGnRkkLpoC5n2gu55TLHLEWCdrj4oUw',
-  );
+   await Firebase.initializeApp();
 
-  runApp(const MyApp());
+  
+  runApp(
+    const ProviderScope( // 🔥 IMPORTANTE
+      child: MyApp(),
+    ),
+  );
 }
 
 class MyApp extends StatelessWidget {
@@ -23,14 +26,22 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       title: 'EasyHome',
       debugShowCheckedModeBanner: false,
-
+       locale: const Locale('es'),
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
       ),
-
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      supportedLocales: const [
+        Locale('es'),
+        Locale('en'),
+      ],
+      
       routes: AppRoutes.routes,
-
-      home: const SplashScreen(),
+      home: const LoginScreen(),
     );
   }
 }

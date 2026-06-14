@@ -1,16 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
-
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import '../../services/api_service.dart';
 import '../reservas/confirmacion_reserva_screen.dart';
 
 class DetalleAlojamientoScreen extends StatelessWidget {
   final Map<String, dynamic> propiedad;
 
-  const DetalleAlojamientoScreen({
-    super.key,
-    required this.propiedad,
-  });
+  const DetalleAlojamientoScreen({super.key, required this.propiedad});
 
   @override
   Widget build(BuildContext context) {
@@ -18,8 +14,11 @@ class DetalleAlojamientoScreen extends StatelessWidget {
     final descripcion = propiedad["descripcion"] ?? "";
     final direccion = propiedad["direccion"] ?? "";
     final precio = propiedad["precio"]?.toString() ?? "0";
-    final imagen =
-        propiedad["imagen"] ?? "https://via.placeholder.com/400";
+    
+    final imagen = propiedad["imagen"] != null &&
+        propiedad["imagen"].toString().isNotEmpty
+    ? "${ApiService.baseUrl}/uploads/propiedades/${propiedad["imagen"]}"
+    : "https://via.placeholder.com/400";
 
     final lat = propiedad["latitud"] ?? -12.0464;
     final lng = propiedad["longitud"] ?? -77.0428;
@@ -70,8 +69,11 @@ class DetalleAlojamientoScreen extends StatelessWidget {
                   /// 📍 DIRECCIÓN
                   Row(
                     children: [
-                      const Icon(Icons.location_on,
-                          size: 16, color: Colors.grey),
+                      const Icon(
+                        Icons.location_on,
+                        size: 16,
+                        color: Colors.grey,
+                      ),
                       const SizedBox(width: 5),
                       Expanded(
                         child: Text(
@@ -99,8 +101,7 @@ class DetalleAlojamientoScreen extends StatelessWidget {
                   /// 📄 DESCRIPCIÓN
                   const Text(
                     "Sobre este lugar",
-                    style:
-                        TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                   ),
 
                   const SizedBox(height: 10),
@@ -116,8 +117,7 @@ class DetalleAlojamientoScreen extends StatelessWidget {
                   /// 🧩 SERVICIOS
                   const Text(
                     "Servicios incluidos",
-                    style:
-                        TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                   ),
 
                   const SizedBox(height: 15),
@@ -142,40 +142,36 @@ class DetalleAlojamientoScreen extends StatelessWidget {
                   /// 🗺 UBICACIÓN
                   const Text(
                     "Ubicación",
-                    style:
-                        TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                   ),
 
                   const SizedBox(height: 10),
 
                   SizedBox(
-                    height: 180,
+                    height: 220,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(12),
-                      child: FlutterMap(
-                        options: MapOptions(
-                          initialCenter: ubicacion,
-                          initialZoom: 14,
+                      child: GoogleMap(
+                        initialCameraPosition: CameraPosition(
+                          target: ubicacion,
+                          zoom: 14,
                         ),
-                        children: [
-                          TileLayer(
-                            urlTemplate:
-                                "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+
+                        markers: {
+                          Marker(
+                            markerId: const MarkerId("ubicacion"),
+                            position: ubicacion,
                           ),
-                          MarkerLayer(
-                            markers: [
-                              Marker(
-                                point: ubicacion,
-                                width: 40,
-                                height: 40,
-                                child: const Icon(
-                                  Icons.location_on,
-                                  color: Colors.red,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                        },
+
+                        zoomControlsEnabled: true,
+                        myLocationButtonEnabled: false,
+                        myLocationEnabled: false,
+
+                        scrollGesturesEnabled: true,
+                        zoomGesturesEnabled: true,
+                        rotateGesturesEnabled: true,
+                        tiltGesturesEnabled: true,
                       ),
                     ),
                   ),
@@ -197,11 +193,12 @@ class DetalleAlojamientoScreen extends StatelessWidget {
                         Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (_) => ConfirmacionReservaScreen(
-                              propiedad: propiedad,
-                            ),
+                            builder: (_) =>
+                                ConfirmacionReservaScreen(propiedad: propiedad),
                           ),
-                        );
+                        ).then((_) {
+                          Navigator.pop(context, true);
+                        });
                       },
                       child: const Text("Reservar"),
                     ),
