@@ -5,10 +5,10 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart';
 
 class ApiService {
-  static const String baseUrl = "http://192.168.100.10:3000";
+  static const String baseUrl = "https://perhaps-fitted-coupled-environments.trycloudflare.com/";
 
   // =========================
-  // 🔐 HEADERS CON TOKEN
+  // 🔐 HEADERS CON TOKENs
   // =========================
   static Future<Map<String, String>> getHeaders() async {
     final prefs = await SharedPreferences.getInstance();

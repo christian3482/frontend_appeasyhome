@@ -82,6 +82,12 @@ class _ConfirmacionReservaScreenState extends State<ConfirmacionReservaScreen> {
                     height: 160,
                     width: double.infinity,
                     fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) {
+                      return const SizedBox(
+                        height: 160,
+                        child: Icon(Icons.image, size: 80),
+                      );
+                    },
                   ),
                   Padding(
                     padding: const EdgeInsets.all(12),
